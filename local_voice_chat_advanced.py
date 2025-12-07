@@ -24,7 +24,7 @@ EMBEDDING_MODEL = "qwen3-embedding:8b"
 TOP_K = 3
 
 # OpenRouter API
-OPENROUTER_API_KEY = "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"
+OPENROUTER_API_KEY = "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"
 OPENROUTER_MODEL = "openai/gpt-4o-mini"
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
@@ -390,5 +390,5 @@ if __name__ == "__main__":
         stream.fastphone()
     else:
         logger.info("Launching with Gradio UI...")
-        stream.ui.launch()
+        stream.ui.launch(server_name="0.0.0.0", server_port=7860)
         

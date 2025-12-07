@@ -1,4 +1,4 @@
-version: "3.8"
+version: '3.8'
 
 services:
   qdrant:
@@ -11,6 +11,11 @@ services:
     restart: unless-stopped
     networks:
       - harvard-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:6333/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   ollama:
     image: ollama/ollama:latest
@@ -21,22 +26,23 @@ services:
     restart: unless-stopped
     networks:
       - harvard-net
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:11434/api/version"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   harvard-assistant:
     build:
       context: .
       dockerfile: Containerfile
-    ports:
-      - "7860:7860"
+    network_mode: host
     environment:
-      - QDRANT_URL=http://qdrant:6333
-      - LANGUAGE=ar
-    depends_on:
-      - qdrant
-      - ollama
+      - QDRANT_URL=http://localhost:6333
+      - LANGUAGE=${LANGUAGE:-ar}
+      - OPENROUTER_API_KEY=${OPENROUTER_API_KEY}
+      - OLLAMA_BASE_URL=http://localhost:11434
     restart: unless-stopped
-    networks:
-      - harvard-net
     volumes:
       - ./harvard:/app/harvard:ro
 

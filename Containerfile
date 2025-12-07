@@ -18,7 +18,7 @@ COPY requirements.txt .
 
 # Install Python dependencies
 RUN pip install --no-cache-dir -r requirements.txt
-
+RUN pip install kokoro-onnx
 # Copy application code
 COPY local_voice_chat_advanced.py .
 COPY harvard/ ./harvard/
@@ -33,4 +33,4 @@ EXPOSE 7860
 ENV PYTHONUNBUFFERED=1
 
 # Run the application
-CMD ["python", "main.py", "--lang", "ar"]
+CMD ["python", "local_voice_chat_advanced.py", "--lang", "fr"]
