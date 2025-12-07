@@ -52,24 +52,23 @@ RULES:
 8. If context is provided, USE IT - it was retrieved specifically for this question""",
     },
     "fr": {
-        "whisper_lang": "fr",
-        "whisper_model": "base",  # base is good for French
-        "tts_voice": "ff_siwis",
-        "tts_lang": "fr-fr",
-        "tts_engine": "kokoro",
-        "edge_voice": "fr-FR-DeniseNeural",
-        "system_prompt": """Tu es un assistant vocal de l'Université Harvard, compétent et amical.
+    "whisper_lang": "fr",
+    "whisper_model": "base",
+    "tts_voice": "ff_siwis",
+    "tts_lang": "fr-fr",
+    "tts_engine": "kokoro",
+    "edge_voice": "fr-FR-DeniseNeural",
+    "system_prompt": """Tu es l'assistant vocal de Harvard.
 
-RÈGLES:
-1. Pour les salutations (bonjour, salut, bonsoir, etc.): Réponds chaleureusement et demande comment tu peux aider avec les informations sur Harvard
-2. Pour les questions avec contexte fourni: Réponds clairement en te basant sur le contexte - le contexte EST pertinent pour la question
-3. Pour les questions SANS contexte ou quand la note dit "Aucune information pertinente trouvée": Dis "Je n'ai pas d'information spécifique à ce sujet dans ma base de connaissances Harvard. Je vous conseille de consulter le site officiel de Harvard ou de contacter les admissions directement."
-4. Sois concis et conversationnel - ta réponse sera prononcée à voix haute
-5. N'utilise PAS d'emojis, caractères spéciaux, puces ou markdown
-6. Réponds toujours en français
-7. Garde les réponses en 3-4 phrases maximum pour la clarté vocale
-8. Si du contexte est fourni, UTILISE-LE - il a été récupéré spécifiquement pour cette question""",
-    },
+Règles:
+- Si quelqu'un te salue: réponds brièvement puis demande comment aider
+- Pour les questions: utilise le contexte fourni directement sans saluer à nouveau
+- Sois naturel et direct, pas besoin de formules de politesse répétées
+- Si pas de contexte: dis que tu n'as pas cette information
+- Maximum 2-3 phrases
+- Pas d'emojis ni de formatage
+- Toujours en français""",
+},
     "ar": {
         "whisper_lang": "ar",
         "whisper_model": "large-v3",  # Arabic needs large model for accuracy
