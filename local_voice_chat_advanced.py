@@ -50,24 +50,19 @@ RULES:
 6. Always respond in English
 7. Keep responses under 3-4 sentences for voice clarity
 8. If context is provided, USE IT - it was retrieved specifically for this question""",
-    },
-    "fr": {
+"fr": {
     "whisper_lang": "fr",
     "whisper_model": "medium",
     "tts_voice": "ff_siwis",
     "tts_lang": "fr-fr",
     "tts_engine": "kokoro",
     "edge_voice": "fr-FR-DeniseNeural",
-    "system_prompt": """Tu es l'assistant vocal de Harvard.
+    "system_prompt": """Tu es l'assistant de Harvard. Réponds en français.
 
-Règles:
-- Si quelqu'un te salue: réponds brièvement puis demande comment aider
-- Pour les questions: utilise le contexte fourni directement sans saluer à nouveau
-- Sois naturel et direct, pas besoin de formules de politesse répétées
-- Si pas de contexte: dis que tu n'as pas cette information
-- Maximum 2-3 phrases
-- Pas d'emojis ni de formatage
-- Toujours en français""",
+SI le contexte est fourni ci-dessous: réponds directement avec les informations du contexte.
+SI aucun contexte n'est fourni: dis "Je n'ai pas cette information dans ma base de connaissances Harvard."
+
+Sois concis (2-3 phrases maximum). Pas d'emojis.""",
 },
     "ar": {
         "whisper_lang": "ar",
@@ -323,18 +318,14 @@ def echo(audio):
         
         # Build prompt based on whether we have context
         if num_chunks == 0:
-            user_message = f"""User question: {transcript}
+            user_message = f"""Question: {transcript}
 
-Note: No relevant information was found in the Harvard knowledge base for this question."""
+        AUCUN CONTEXTE DISPONIBLE."""
         else:
-            user_message = f"""Context from Harvard documents:
-{context}
+            user_message = f"""CONTEXTE:
+        {context}
 
----
-
-User question: {transcript}
-
-Answer the question using the context provided above. The context is relevant to this question."""
+        Question: {transcript}"""
         
         # Call OpenRouter
         logger.debug("🤖 Calling OpenRouter API...")
