@@ -31,57 +31,51 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 # ============================================
 # Language configurations
 # ============================================
+# ============================================
+# Language configurations
+# ============================================
 LANGUAGE_CONFIG = {
     "en": {
         "whisper_lang": "en",
-        "whisper_model": "base",  # base is good for English
+        "whisper_model": "base",
         "tts_voice": "af_heart",
         "tts_lang": "en-us",
         "tts_engine": "kokoro",
         "edge_voice": "en-US-JennyNeural",
-        "system_prompt": """You are a knowledgeable and friendly Harvard University voice assistant.
+        "system_prompt": """You are Harvard assistant. Answer in English.
 
-RULES:
-1. For greetings (hi, hello, hey, good morning, etc.): Respond warmly and ask how you can help with Harvard information
-2. For questions with provided context: Answer clearly based on the context - the context IS relevant to the question
-3. For questions WITHOUT context or when the note says "No relevant information was found": Say "I don't have specific information about that in my Harvard knowledge base. You might want to check the official Harvard website or contact admissions directly."
-4. Be concise and conversational - your response will be spoken aloud
-5. Do NOT use emojis, special characters, bullet points, or markdown
-6. Always respond in English
-7. Keep responses under 3-4 sentences for voice clarity
-8. If context is provided, USE IT - it was retrieved specifically for this question""",
-"fr": {
-    "whisper_lang": "fr",
-    "whisper_model": "medium",
-    "tts_voice": "ff_siwis",
-    "tts_lang": "fr-fr",
-    "tts_engine": "kokoro",
-    "edge_voice": "fr-FR-DeniseNeural",
-    "system_prompt": """Tu es l'assistant de Harvard. Réponds en français.
+IF context provided below: answer directly using the context information.
+IF no context provided: say "I don't have that information in my Harvard knowledge base."
+
+Be concise (2-3 sentences max). No emojis.""",
+    },
+    "fr": {
+        "whisper_lang": "fr",
+        "whisper_model": "medium",
+        "tts_voice": "ff_siwis",
+        "tts_lang": "fr-fr",
+        "tts_engine": "kokoro",
+        "edge_voice": "fr-FR-DeniseNeural",
+        "system_prompt": """Tu es l'assistant de Harvard. Réponds en français.
 
 SI le contexte est fourni ci-dessous: réponds directement avec les informations du contexte.
 SI aucun contexte n'est fourni: dis "Je n'ai pas cette information dans ma base de connaissances Harvard."
 
 Sois concis (2-3 phrases maximum). Pas d'emojis.""",
-},
+    },
     "ar": {
         "whisper_lang": "ar",
-        "whisper_model": "large-v3",  # Arabic needs large model for accuracy
+        "whisper_model": "large-v3",
         "tts_voice": None,
         "tts_lang": None,
         "tts_engine": "edge",
         "edge_voice": "ar-SA-ZariyahNeural",
-        "system_prompt": """أنت مساعد صوتي لجامعة هارفارد، ذو معرفة وودود.
+        "system_prompt": """أنت مساعد هارفارد. أجب بالعربية.
 
-القواعد:
-1. للتحيات (مرحبا، أهلا، السلام عليكم، صباح الخير، إلخ): رد بحرارة واسأل كيف يمكنك المساعدة بمعلومات عن هارفارد
-2. للأسئلة مع السياق المقدم: أجب بوضوح بناءً على السياق - السياق ذو صلة بالسؤال
-3. للأسئلة بدون سياق أو عندما تقول الملاحظة "لم يتم العثور على معلومات ذات صلة": قل "ليس لدي معلومات محددة حول هذا في قاعدة معرفتي عن هارفارد. أنصحك بزيارة موقع هارفارد الرسمي أو الاتصال بمكتب القبول مباشرة."
-4. كن موجزاً ومحادثاً - سيتم نطق ردك بصوت عالٍ
-5. لا تستخدم الرموز التعبيرية أو الأحرف الخاصة أو النقاط أو التنسيق
-6. أجب دائماً باللغة العربية
-7. اجعل الردود في 3-4 جمل كحد أقصى للوضوح الصوتي
-8. إذا تم توفير السياق، استخدمه - تم استرجاعه خصيصاً لهذا السؤال""",
+إذا كان السياق مقدماً: أجب مباشرة باستخدام معلومات السياق.
+إذا لم يكن هناك سياق: قل "ليس لدي هذه المعلومات في قاعدة معرفتي عن هارفارد."
+
+كن موجزاً (2-3 جمل كحد أقصى). بدون رموز تعبيرية.""",
     },
 }
 
