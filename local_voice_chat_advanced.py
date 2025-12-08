@@ -24,7 +24,7 @@ EMBEDDING_MODEL = "qwen3-embedding:8b"
 TOP_K = 3
 
 # OpenRouter API
-OPENROUTER_API_KEY = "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"
+OPENROUTER_API_KEY = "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"
 OPENROUTER_MODEL = "openai/gpt-4o-mini"
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
@@ -37,7 +37,7 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 LANGUAGE_CONFIG = {
     "en": {
         "whisper_lang": "en",
-        "whisper_model": "base",
+        "whisper_model": "small",
         "tts_voice": "af_heart",
         "tts_lang": "en-us",
         "tts_engine": "kokoro",
@@ -51,7 +51,7 @@ Be concise (2-3 sentences max). No emojis.""",
     },
     "fr": {
         "whisper_lang": "fr",
-        "whisper_model": "medium",
+        "whisper_model": "small",
         "tts_voice": "ff_siwis",
         "tts_lang": "fr-fr",
         "tts_engine": "kokoro",
