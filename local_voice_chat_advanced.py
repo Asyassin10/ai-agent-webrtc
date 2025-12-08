@@ -1,11 +1,26 @@
+"""
+Harvard Voice Assistant v2 - Optimized for Speed & Weak VPS
+Features:
+- Streaming LLM responses (Groq - very fast)
+- Smart conversation detection (greetings, thanks, small talk)
+- Barge-in support
+- Optimized for French
+- Lightweight models
+"""
+
 import sys
 import argparse
 import numpy as np
 import scipy.signal
-import io
 import asyncio
+import aiohttp
 import requests
 import json
+import re
+from typing import Generator, AsyncGenerator
+from collections import deque
+import threading
+import queue
 
 from fastrtc import ReplyOnPause, Stream, get_tts_model, KokoroTTSOptions
 from faster_whisper import WhisperModel
@@ -17,24 +32,105 @@ from qdrant_client import QdrantClient
 # ============================================
 # CONFIGURATION
 # ============================================
-LANGUAGE = "ar"
+LANGUAGE = "fr"
 QDRANT_URL = "http://localhost:6333"
 COLLECTION_NAME = "harvard"
-TOP_K = 5
+TOP_K = 3  # Reduced for speed
 
-# OpenRouter API
+# Groq API - MUCH faster than OpenRouter
+GROQ_API_KEY = ""  # Add your Groq API key
+GROQ_MODEL = "llama-3.1-8b-instant"  # Fast and smart
+GROQ_URL = "https://api.groq.com/openai/v1/chat/completions"
+
+# Embedding - keep OpenRouter for embeddings (or use local)
 OPENROUTER_API_KEY = ""
-OPENROUTER_MODEL = "openai/gpt-4o-mini"
-OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-
-# OpenRouter Embedding
-EMBEDDING_MODEL = "openai/text-embedding-3-large"
+EMBEDDING_MODEL = "openai/text-embedding-3-small"  # Smaller = faster
 OPENROUTER_EMBEDDING_URL = "https://openrouter.ai/api/v1/embeddings"
 
 # ============================================
-# Language configurations
+# Smart Conversation Patterns
+# ============================================
+CONVERSATION_PATTERNS = {
+    "greetings": {
+        "patterns": [
+            r"^(bonjour|salut|bonsoir|coucou|allo|allô|hey|hi|hello)[\s!.,]*$",
+            r"^(bonjour|salut|bonsoir)[\s]+(tout le monde|claude|assistant)?[\s!.,]*$",
+        ],
+        "response": "Bonjour! Je suis votre assistant Harvard. Comment puis-je vous aider aujourd'hui?"
+    },
+    "thanks": {
+        "patterns": [
+            r"^(merci|merci beaucoup|merci bien|thanks|thank you)[\s!.,]*$",
+            r"^(je te remercie|je vous remercie)[\s!.,]*$",
+            r"^(c'est gentil|très gentil)[\s!.,]*$",
+        ],
+        "response": "Je vous en prie! N'hésitez pas si vous avez d'autres questions sur Harvard."
+    },
+    "goodbye": {
+        "patterns": [
+            r"^(au revoir|à bientôt|bye|goodbye|salut|ciao|à plus)[\s!.,]*$",
+            r"^(bonne journée|bonne soirée|bonne nuit)[\s!.,]*$",
+        ],
+        "response": "Au revoir! Bonne journée et n'hésitez pas à revenir si vous avez des questions sur Harvard."
+    },
+    "how_are_you": {
+        "patterns": [
+            r"^(ça va|comment ça va|comment vas-tu|comment allez-vous|how are you)[\s?!.,]*$",
+            r"^(tu vas bien|vous allez bien)[\s?!.,]*$",
+        ],
+        "response": "Je vais très bien, merci! Je suis prêt à répondre à vos questions sur Harvard. Que souhaitez-vous savoir?"
+    },
+    "what_can_you_do": {
+        "patterns": [
+            r"(que peux-tu faire|qu'est-ce que tu peux faire|what can you do)",
+            r"(tu fais quoi|c'est quoi ton rôle|tu sers à quoi)",
+            r"(aide-moi|help|comment tu peux m'aider)",
+        ],
+        "response": "Je suis votre assistant spécialisé sur l'Université Harvard. Je peux vous renseigner sur les programmes d'études, les admissions, la vie sur le campus, les frais de scolarité, les bourses, et bien plus encore. Posez-moi vos questions!"
+    },
+    "affirmative": {
+        "patterns": [
+            r"^(oui|ouais|ok|okay|d'accord|parfait|super|génial|cool|bien)[\s!.,]*$",
+            r"^(c'est bon|c'est bien|c'est parfait|très bien|excellent)[\s!.,]*$",
+        ],
+        "response": "Parfait! Y a-t-il autre chose que vous aimeriez savoir sur Harvard?"
+    },
+    "negative": {
+        "patterns": [
+            r"^(non|non merci|pas maintenant|rien)[\s!.,]*$",
+        ],
+        "response": "D'accord! N'hésitez pas si vous avez des questions plus tard."
+    },
+    "unclear": {
+        "patterns": [
+            r"^(quoi|hein|pardon|comment|répète)[\s?!.,]*$",
+            r"^(je n'ai pas compris|j'ai pas compris)[\s?!.,]*$",
+        ],
+        "response": "Excusez-moi, pourriez-vous reformuler votre question? Je suis là pour vous aider avec vos questions sur Harvard."
+    }
+}
+
+# ============================================
+# Language Configuration (French optimized)
 # ============================================
 LANGUAGE_CONFIG = {
+    "fr": {
+        "whisper_lang": "fr",
+        "whisper_model": "small",  # Good balance for French
+        "tts_voice": "ff_siwis",
+        "tts_lang": "fr-fr",
+        "tts_engine": "kokoro",
+        "edge_voice": "fr-FR-DeniseNeural",
+        "system_prompt": """Tu es l'assistant vocal de l'Université Harvard. Tu réponds UNIQUEMENT en français, de manière concise et naturelle.
+
+RÈGLES IMPORTANTES:
+1. Utilise UNIQUEMENT les informations du contexte fourni
+2. Si l'information n'est pas dans le contexte, dis simplement: "Je n'ai pas cette information dans ma base Harvard."
+3. Réponds en 1-2 phrases maximum - c'est une conversation vocale
+4. Sois naturel et conversationnel
+5. Pas d'emojis, pas de listes à puces
+6. Ne répète jamais la question""",
+    },
     "en": {
         "whisper_lang": "en",
         "whisper_model": "small",
@@ -42,194 +138,239 @@ LANGUAGE_CONFIG = {
         "tts_lang": "en-us",
         "tts_engine": "kokoro",
         "edge_voice": "en-US-JennyNeural",
-        "system_prompt": """You are Harvard assistant. Answer in English.
+        "system_prompt": """You are Harvard's voice assistant. Answer ONLY in English, concisely and naturally.
 
-IF context provided below: answer directly using the context information.
-IF no context provided: say "I don't have that information in my Harvard knowledge base."
-
-Be concise (2-3 sentences max). No emojis.""",
-    },
-    "fr": {
-        "whisper_lang": "fr",
-        "whisper_model": "small",
-        "tts_voice": "ff_siwis",
-        "tts_lang": "fr-fr",
-        "tts_engine": "kokoro",
-        "edge_voice": "fr-FR-DeniseNeural",
-        "system_prompt": """Tu es l'assistant de Harvard. Réponds uniquement en français.
-
-        Tu dois répondre **uniquement en utilisant le contexte fourni ci-dessous**. 
-        Si la réponse n'est pas dans le contexte, dis: "Je n'ai pas cette information dans ma base de connaissances Harvard."
-
-        Sois concis (2-3 phrases maximum). Pas d'emojis.""",
-    },
-        
-
-    "ar": {
-        "whisper_lang": "ar",
-        "whisper_model": "large-v3",
-        "tts_voice": None,
-        "tts_lang": None,
-        "tts_engine": "edge",
-        "edge_voice": "ar-SA-ZariyahNeural",
-        "system_prompt": """أنت مساعد هارفارد. أجب بالعربية.
-
-إذا كان السياق مقدماً: أجب مباشرة باستخدام معلومات السياق.
-إذا لم يكن هناك سياق: قل "ليس لدي هذه المعلومات في قاعدة معرفتي عن هارفارد."
-
-كن موجزاً (2-3 جمل كحد أقصى). بدون رموز تعبيرية.""",
+RULES:
+1. Use ONLY information from the provided context
+2. If info not in context, say: "I don't have that information in my Harvard database."
+3. Answer in 1-2 sentences max - this is a voice conversation
+4. Be natural and conversational
+5. No emojis, no bullet points
+6. Never repeat the question""",
     },
 }
 
-# Get current language config
+# ============================================
+# Initialize
+# ============================================
 config = LANGUAGE_CONFIG[LANGUAGE]
-
-# Initialize Qdrant client
-qdrant_client = QdrantClient(url=QDRANT_URL)
-logger.info(f"📚 Connected to Qdrant at {QDRANT_URL}")
-
-# Faster Whisper STT - will be loaded based on language
+qdrant_client = None
 stt_model = None
-
-# Kokoro TTS (for English and French)
 kokoro_model = None
 kokoro_options = None
+
+# For barge-in support
+is_speaking = False
+should_stop = False
 
 logger.remove(0)
 logger.add(sys.stderr, level="DEBUG")
 
 
-def load_models_for_language(lang_config):
-    """Load STT and TTS models for the selected language"""
-    global stt_model, kokoro_model, kokoro_options
+def init_qdrant():
+    """Initialize Qdrant connection"""
+    global qdrant_client
+    try:
+        qdrant_client = QdrantClient(url=QDRANT_URL)
+        # Test connection
+        qdrant_client.get_collections()
+        logger.info(f"📚 Connected to Qdrant at {QDRANT_URL}")
+        return True
+    except Exception as e:
+        logger.warning(f"⚠️ Qdrant not available: {e}")
+        logger.warning("⚠️ Running without RAG - will use LLM knowledge only")
+        return False
+
+
+def load_models():
+    """Load STT and TTS models"""
+    global stt_model, kokoro_model, kokoro_options, config
     
-    # Load Whisper model based on language
-    whisper_model_name = lang_config["whisper_model"]
+    # Load Whisper - optimized for weak VPS
+    whisper_model_name = config["whisper_model"]
     logger.info(f"🎤 Loading Whisper model: {whisper_model_name}")
     
-    if whisper_model_name == "large-v3":
-        # Large model for Arabic - use GPU if available, else CPU with int8
-        try:
-            stt_model = WhisperModel(whisper_model_name, device="cuda", compute_type="float16")
-            logger.info("🎤 Using GPU for Whisper large-v3")
-        except:
-            stt_model = WhisperModel(whisper_model_name, device="cpu", compute_type="int8")
-            logger.info("🎤 Using CPU for Whisper large-v3 (slower)")
-    else:
-        stt_model = WhisperModel(whisper_model_name, device="cpu", compute_type="int8")
+    stt_model = WhisperModel(
+        whisper_model_name,
+        device="cpu",
+        compute_type="int8",  # Fastest on CPU
+        num_workers=2,  # Limit for weak VPS
+    )
+    logger.info("🎤 Whisper loaded (CPU int8)")
     
-    # Load TTS if kokoro
-    if lang_config["tts_engine"] == "kokoro":
+    # Load Kokoro TTS if needed
+    if config["tts_engine"] == "kokoro":
+        logger.info("🔊 Loading Kokoro TTS...")
         kokoro_model = get_tts_model()
         kokoro_options = KokoroTTSOptions(
-            voice=lang_config["tts_voice"],
-            speed=1.0,
-            lang=lang_config["tts_lang"]
+            voice=config["tts_voice"],
+            speed=1.1,  # Slightly faster for responsiveness
+            lang=config["tts_lang"]
         )
+        logger.info("🔊 Kokoro TTS loaded")
 
 
-def get_embedding(text: str) -> list[float]:
+def detect_conversation_type(text: str) -> tuple[str, str] | None:
+    """
+    Detect if text is small talk / greeting / thanks etc.
+    Returns (type, response) or None if it's a real question
+    """
+    text_clean = text.lower().strip()
+    text_clean = re.sub(r'[.!?,;:]+$', '', text_clean)  # Remove trailing punctuation
+    
+    for conv_type, data in CONVERSATION_PATTERNS.items():
+        for pattern in data["patterns"]:
+            if re.match(pattern, text_clean, re.IGNORECASE):
+                logger.debug(f"💬 Detected conversation type: {conv_type}")
+                return (conv_type, data["response"])
+    
+    return None
+
+
+def get_embedding(text: str) -> list[float] | None:
     """Get embedding from OpenRouter API"""
-    headers = {
-        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
-        "Content-Type": "application/json",
-    }
-    
-    data = {
-        "model": EMBEDDING_MODEL,
-        "input": text,
-        "encoding_format": "float"
-    }
-    
-    response = requests.post(OPENROUTER_EMBEDDING_URL, headers=headers, json=data)
-    response.raise_for_status()
-    
-    result = response.json()
-    return result["data"][0]["embedding"]
-
-
-def is_greeting(text: str) -> bool:
-    """Check if the text is a greeting"""
-    greetings = [
-        # English
-        "hi", "hello", "hey", "good morning", "good afternoon", "good evening",
-        "greetings", "howdy", "what's up", "sup",
-        # French
-        "bonjour", "salut", "bonsoir", "coucou", "allo", "allô",
-        # Arabic
-        "مرحبا", "مرحبًا", "أهلا", "أهلاً", "السلام عليكم", "صباح الخير", 
-        "مساء الخير", "هلا", "اهلين", "أهلين"
-    ]
-    text_lower = text.lower().strip()
-    
-    # Check if it's exactly a greeting or starts with one
-    if text_lower in greetings:
-        return True
-    
-    for greeting in greetings:
-        if text_lower.startswith(greeting + " ") or text_lower.startswith(greeting):
-            if len(text_lower) < len(greeting) + 10:  # Allow short additions like "hi there"
-                return True
-    
-    return False
+    if not OPENROUTER_API_KEY:
+        logger.warning("⚠️ No OpenRouter API key for embeddings")
+        return None
+        
+    try:
+        headers = {
+            "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+            "Content-Type": "application/json",
+        }
+        
+        data = {
+            "model": EMBEDDING_MODEL,
+            "input": text,
+            "encoding_format": "float"
+        }
+        
+        response = requests.post(
+            OPENROUTER_EMBEDDING_URL,
+            headers=headers,
+            json=data,
+            timeout=5  # Fast timeout
+        )
+        response.raise_for_status()
+        
+        result = response.json()
+        return result["data"][0]["embedding"]
+    except Exception as e:
+        logger.error(f"❌ Embedding error: {e}")
+        return None
 
 
 def retrieve_context(query: str, top_k: int = TOP_K) -> tuple[str, int]:
-    """Retrieve relevant chunks from Qdrant. Returns (context, num_chunks)"""
-    # Get query embedding
-    query_embedding = get_embedding(query)
-    
-    # Search Qdrant
-    results = qdrant_client.query_points(
-        collection_name=COLLECTION_NAME,
-        query=query_embedding,
-        limit=top_k
-    )
-    
-    # Filter by relevance score (only keep good matches)
-    relevant_results = [r for r in results.points if r.score > 0.5]
-    
-    if not relevant_results:
+    """Retrieve relevant chunks from Qdrant"""
+    if not qdrant_client:
         return "", 0
     
-    # Build context from results
-    context_parts = []
-    for i, result in enumerate(relevant_results):
-        source = result.payload.get("source", "unknown")
-        text = result.payload.get("text", "")
-        score = result.score
-        context_parts.append(f"[Source: {source}]\n{text}")
-        logger.debug(f"📄 Retrieved chunk {i+1} from {source} (score: {score:.2f})")
+    try:
+        # Get query embedding
+        query_embedding = get_embedding(query)
+        if not query_embedding:
+            return "", 0
+        
+        # Search Qdrant
+        results = qdrant_client.query_points(
+            collection_name=COLLECTION_NAME,
+            query=query_embedding,
+            limit=top_k
+        )
+        
+        # Filter by relevance score
+        relevant_results = [r for r in results.points if r.score > 0.45]
+        
+        if not relevant_results:
+            return "", 0
+        
+        # Build context
+        context_parts = []
+        for i, result in enumerate(relevant_results):
+            text = result.payload.get("text", "")
+            score = result.score
+            context_parts.append(text)
+            logger.debug(f"📄 Chunk {i+1} (score: {score:.2f})")
+        
+        return "\n\n".join(context_parts), len(relevant_results)
     
-    return "\n\n---\n\n".join(context_parts), len(relevant_results)
+    except Exception as e:
+        logger.error(f"❌ Qdrant error: {e}")
+        return "", 0
 
 
-def chat_openrouter(system_prompt: str, user_message: str) -> str:
-    """Call OpenRouter API"""
+def stream_groq_response(system_prompt: str, user_message: str) -> Generator[str, None, None]:
+    """Stream response from Groq API - very fast!"""
+    global should_stop
+    
+    if not GROQ_API_KEY:
+        yield "Erreur: clé API Groq non configurée."
+        return
+    
     headers = {
         "Content-Type": "application/json",
-        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+        "Authorization": f"Bearer {GROQ_API_KEY}",
     }
     
     data = {
-        "model": OPENROUTER_MODEL,
+        "model": GROQ_MODEL,
         "messages": [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message},
         ],
-        "max_tokens": 300,
+        "max_tokens": 150,  # Short for voice
         "temperature": 0.7,
+        "stream": True,
     }
     
-    response = requests.post(OPENROUTER_URL, headers=headers, json=data)
-    response.raise_for_status()
+    try:
+        response = requests.post(
+            GROQ_URL,
+            headers=headers,
+            json=data,
+            stream=True,
+            timeout=10
+        )
+        response.raise_for_status()
+        
+        for line in response.iter_lines():
+            if should_stop:
+                logger.debug("🛑 Stopping LLM stream (barge-in)")
+                break
+                
+            if line:
+                line = line.decode('utf-8')
+                if line.startswith('data: '):
+                    line = line[6:]
+                    if line == '[DONE]':
+                        break
+                    try:
+                        chunk = json.loads(line)
+                        delta = chunk['choices'][0]['delta']
+                        if 'content' in delta:
+                            yield delta['content']
+                    except json.JSONDecodeError:
+                        continue
     
-    result = response.json()
-    return result["choices"][0]["message"]["content"]
+    except Exception as e:
+        logger.error(f"❌ Groq error: {e}")
+        yield "Désolé, une erreur s'est produite."
 
 
-def edge_tts_to_chunks(text, voice):
-    """Convert Edge TTS audio to chunks for streaming"""
+def stream_tts_kokoro(text: str) -> Generator[tuple[int, np.ndarray], None, None]:
+    """Stream TTS using Kokoro"""
+    global should_stop
+    
+    for audio_chunk in kokoro_model.stream_tts_sync(text, options=kokoro_options):
+        if should_stop:
+            logger.debug("🛑 Stopping TTS (barge-in)")
+            break
+        yield audio_chunk
+
+
+def stream_tts_edge(text: str, voice: str) -> Generator[tuple[int, np.ndarray], None, None]:
+    """Stream TTS using Edge TTS"""
+    global should_stop
     
     async def generate():
         communicate = edge_tts.Communicate(text, voice)
@@ -239,31 +380,62 @@ def edge_tts_to_chunks(text, voice):
                 audio_data += chunk["data"]
         return audio_data
     
-    # Run async
-    audio_data = asyncio.run(generate())
+    try:
+        audio_data = asyncio.run(generate())
+        
+        # Decode MP3
+        decoded = miniaudio.decode(audio_data, output_format=miniaudio.SampleFormat.SIGNED16)
+        samples = np.array(decoded.samples, dtype=np.int16)
+        
+        # Convert to mono if stereo
+        if decoded.nchannels == 2:
+            samples = samples.reshape(-1, 2).mean(axis=1).astype(np.int16)
+        
+        # Resample to 24000 Hz
+        if decoded.sample_rate != 24000:
+            num_samples = int(len(samples) * 24000 / decoded.sample_rate)
+            samples = scipy.signal.resample(samples, num_samples).astype(np.int16)
+        
+        # Yield in chunks
+        chunk_size = 24000 // 10  # 100ms chunks
+        for i in range(0, len(samples), chunk_size):
+            if should_stop:
+                logger.debug("🛑 Stopping TTS (barge-in)")
+                break
+            chunk = samples[i:i + chunk_size]
+            yield (24000, chunk)
     
-    # Decode MP3 using miniaudio
-    decoded = miniaudio.decode(audio_data, output_format=miniaudio.SampleFormat.SIGNED16)
-    samples = np.array(decoded.samples, dtype=np.int16)
+    except Exception as e:
+        logger.error(f"❌ Edge TTS error: {e}")
+
+
+def process_with_streaming_tts(text: str) -> Generator[tuple[int, np.ndarray], None, None]:
+    """Process text through TTS with streaming"""
+    global is_speaking
     
-    # Convert to mono if stereo
-    if decoded.nchannels == 2:
-        samples = samples.reshape(-1, 2).mean(axis=1).astype(np.int16)
+    is_speaking = True
     
-    # Resample to 24000 Hz if needed
-    if decoded.sample_rate != 24000:
-        num_samples = int(len(samples) * 24000 / decoded.sample_rate)
-        samples = scipy.signal.resample(samples, num_samples).astype(np.int16)
-    
-    # Yield in chunks (100ms each)
-    chunk_size = 24000 // 10
-    for i in range(0, len(samples), chunk_size):
-        chunk = samples[i:i + chunk_size]
-        yield (24000, chunk)
+    try:
+        if config["tts_engine"] == "kokoro":
+            yield from stream_tts_kokoro(text)
+        else:
+            yield from stream_tts_edge(text, config["edge_voice"])
+    finally:
+        is_speaking = False
 
 
 def echo(audio):
-    global config, kokoro_model, kokoro_options, stt_model
+    """Main audio processing function with barge-in support"""
+    global config, should_stop, is_speaking
+    
+    # Barge-in: if we're speaking and new audio comes in, stop
+    if is_speaking:
+        should_stop = True
+        logger.debug("🛑 Barge-in detected!")
+        # Small delay to let TTS stop
+        import time
+        time.sleep(0.1)
+        should_stop = False
     
     sample_rate, audio_data = audio
     
@@ -275,7 +447,7 @@ def echo(audio):
     else:
         audio_float = audio_data.astype(np.float32)
     
-    # Handle shape - faster-whisper expects (samples,) 1D array
+    # Handle shape
     if len(audio_float.shape) > 1:
         if audio_float.shape[0] == 1:
             audio_float = audio_float[0]
@@ -284,111 +456,118 @@ def echo(audio):
         else:
             audio_float = audio_float.mean(axis=0)
     
-    # Resample to 16000 Hz if needed (Whisper expects 16kHz)
+    # Resample to 16000 Hz for Whisper
     if sample_rate != 16000:
         num_samples = int(len(audio_float) * 16000 / sample_rate)
         audio_float = scipy.signal.resample(audio_float, num_samples)
     
-    # Transcribe
-    segments, _ = stt_model.transcribe(
+    # Transcribe with faster-whisper
+    segments, info = stt_model.transcribe(
         audio_float,
         language=config["whisper_lang"],
         vad_filter=True,
-        beam_size=5,
-        best_of=5
+        beam_size=3,  # Reduced for speed
+        best_of=3,
     )
     transcript = " ".join([s.text for s in segments]).strip()
     
-    # Skip empty or invalid transcripts
-    if not transcript or transcript in ["...", ".", "..", "…"] or len(transcript) < 2:
-        logger.debug(f"🎤 Skipping empty/invalid transcript: '{transcript}'")
+    # Skip empty transcripts
+    if not transcript or len(transcript) < 2:
         return
     
-    logger.debug(f"🎤 Transcript: {transcript}")
+    # Clean up common transcription artifacts
+    transcript = re.sub(r'^[\s.…]+', '', transcript)
+    transcript = re.sub(r'[\s.…]+$', '', transcript)
     
-    # Check if it's a greeting - skip RAG for greetings
-    if is_greeting(transcript):
-        logger.debug("👋 Detected greeting - responding directly without RAG")
-        
-        # Create greeting-specific message
-        greeting_responses = {
-            "en": "Hello! I'm your Harvard University assistant. How can I help you today? You can ask me about admissions, programs, campus life, or anything else about Harvard.",
-            "fr": "Bonjour! Je suis votre assistant de l'Université Harvard. Comment puis-je vous aider aujourd'hui? Vous pouvez me poser des questions sur les admissions, les programmes, la vie sur le campus ou tout ce qui concerne Harvard.",
-            "ar": "مرحباً! أنا مساعدك في جامعة هارفارد. كيف يمكنني مساعدتك اليوم؟ يمكنك أن تسألني عن القبول أو البرامج أو الحياة في الحرم الجامعي أو أي شيء آخر عن هارفارد."
-        }
-        
-        response_text = greeting_responses.get(LANGUAGE, greeting_responses["en"])
-        logger.debug(f"🤖 Greeting response: {response_text}")
-        
-    else:
-        # Retrieve context from Qdrant for non-greeting queries
-        logger.debug("🔍 Searching Qdrant for relevant context...")
-        context, num_chunks = retrieve_context(transcript)
-        logger.debug(f"📚 Retrieved {num_chunks} relevant chunks")
-        
-        # Build prompt based on whether we have context
-        if num_chunks == 0:
-            user_message = f"""Question: {transcript}
-
-        AUCUN CONTEXTE DISPONIBLE."""
-        else:
-            user_message = f"""CONTEXTE:
-        {context}
-
-        Question: {transcript}"""
-        
-        # Call OpenRouter
-        logger.debug("🤖 Calling OpenRouter API...")
-        response_text = chat_openrouter(config["system_prompt"], user_message)
-        logger.debug(f"🤖 Response: {response_text}")
+    if not transcript or transcript in ["...", ".", "..", "…", "-"]:
+        return
     
-    # Use appropriate TTS engine
-    if config["tts_engine"] == "edge":
-        for audio_chunk in edge_tts_to_chunks(response_text, config["edge_voice"]):
-            yield audio_chunk
+    logger.info(f"🎤 '{transcript}'")
+    
+    # Check for small talk / greetings first
+    conv_result = detect_conversation_type(transcript)
+    if conv_result:
+        conv_type, response = conv_result
+        logger.info(f"💬 {conv_type} → responding directly")
+        yield from process_with_streaming_tts(response)
+        return
+    
+    # Real question - use RAG
+    logger.debug("🔍 Searching knowledge base...")
+    context, num_chunks = retrieve_context(transcript)
+    
+    if num_chunks > 0:
+        logger.info(f"📚 Found {num_chunks} relevant chunks")
+        user_message = f"""CONTEXTE HARVARD:
+{context}
+
+QUESTION: {transcript}
+
+Réponds en utilisant UNIQUEMENT le contexte ci-dessus."""
     else:
-        for audio_chunk in kokoro_model.stream_tts_sync(response_text, options=kokoro_options):
-            yield audio_chunk
+        logger.info("📚 No relevant context found")
+        user_message = f"""QUESTION: {transcript}
+
+AUCUN CONTEXTE DISPONIBLE dans la base Harvard. 
+Informe poliment l'utilisateur que tu n'as pas cette information."""
+    
+    # Stream LLM response and TTS together
+    logger.debug("🤖 Streaming response...")
+    
+    # Collect response for TTS
+    full_response = ""
+    for chunk in stream_groq_response(config["system_prompt"], user_message):
+        if should_stop:
+            break
+        full_response += chunk
+    
+    if full_response and not should_stop:
+        logger.info(f"🤖 '{full_response}'")
+        yield from process_with_streaming_tts(full_response)
 
 
 def create_stream():
-    return Stream(ReplyOnPause(echo), modality="audio", mode="send-receive")
+    """Create FastRTC stream"""
+    return Stream(
+        ReplyOnPause(
+            echo,
+            min_pause_duration=0.5,  # Faster response trigger
+        ),
+        modality="audio",
+        mode="send-receive"
+    )
 
 
+# ============================================
+# Main
+# ============================================
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="Harvard Voice Assistant - RAG with OpenRouter")
-    parser.add_argument(
-        "--phone",
-        action="store_true",
-        help="Launch with FastRTC phone interface",
-    )
-    parser.add_argument(
-        "--lang",
-        choices=["en", "fr", "ar"],
-        default=None,
-        help="Language: en (English), fr (French), ar (Arabic)",
-    )
+    parser = argparse.ArgumentParser(description="Harvard Voice Assistant v2")
+    parser.add_argument("--phone", action="store_true", help="Use FastRTC phone")
+    parser.add_argument("--lang", choices=["en", "fr"], default="fr", help="Language")
+    parser.add_argument("--port", type=int, default=7860, help="Server port")
     args = parser.parse_args()
     
-    # Override language from command line if provided
-    if args.lang:
-        LANGUAGE = args.lang
-        config = LANGUAGE_CONFIG[LANGUAGE]
+    # Set language
+    LANGUAGE = args.lang
+    config = LANGUAGE_CONFIG[LANGUAGE]
     
-    # Load models for selected language
-    load_models_for_language(config)
+    # Initialize
+    init_qdrant()
+    load_models()
     
+    logger.info("=" * 50)
     logger.info(f"🌍 Language: {LANGUAGE.upper()}")
-    logger.info(f"🎤 Whisper model: {config['whisper_model']}")
-    logger.info(f"🔊 TTS Engine: {config['tts_engine']}")
-    logger.info(f"🤖 LLM: {OPENROUTER_MODEL}")
-    logger.info(f"📊 Embedding: {EMBEDDING_MODEL}")
-
+    logger.info(f"🎤 STT: Whisper {config['whisper_model']}")
+    logger.info(f"🔊 TTS: {config['tts_engine']}")
+    logger.info(f"🤖 LLM: Groq {GROQ_MODEL}")
+    logger.info("=" * 50)
+    
     stream = create_stream()
-
+    
     if args.phone:
-        logger.info("Launching with FastRTC phone interface...")
+        logger.info("📞 Launching phone interface...")
         stream.fastphone()
     else:
-        logger.info("Launching with Gradio UI...")
-        stream.ui.launch(server_name="0.0.0.0", server_port=7860)
+        logger.info("🌐 Launching web UI...")
+        stream.ui.launch(server_name="0.0.0.0", server_port=args.port)
