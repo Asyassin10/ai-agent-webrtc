@@ -5,11 +5,11 @@ import scipy.signal
 import io
 import asyncio
 import requests
+import json
 
 from fastrtc import ReplyOnPause, Stream, get_tts_model, KokoroTTSOptions
 from faster_whisper import WhisperModel
 from loguru import logger
-import ollama
 import edge_tts
 import miniaudio
 from qdrant_client import QdrantClient
@@ -20,17 +20,17 @@ from qdrant_client import QdrantClient
 LANGUAGE = "ar"
 QDRANT_URL = "http://localhost:6333"
 COLLECTION_NAME = "harvard"
-EMBEDDING_MODEL = "qwen3-embedding:8b"
-TOP_K = 3
+TOP_K = 5
 
 # OpenRouter API
 OPENROUTER_API_KEY = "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"
 OPENROUTER_MODEL = "openai/gpt-4o-mini"
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
-# ============================================
-# Language configurations
-# ============================================
+# OpenRouter Embedding
+EMBEDDING_MODEL = "openai/text-embedding-3-large"
+OPENROUTER_EMBEDDING_URL = "https://openrouter.ai/api/v1/embeddings"
+
 # ============================================
 # Language configurations
 # ============================================
@@ -56,13 +56,15 @@ Be concise (2-3 sentences max). No emojis.""",
         "tts_lang": "fr-fr",
         "tts_engine": "kokoro",
         "edge_voice": "fr-FR-DeniseNeural",
-        "system_prompt": """Tu es l'assistant de Harvard. Réponds en français.
+        "system_prompt": """Tu es l'assistant de Harvard. Réponds uniquement en français.
 
-SI le contexte est fourni ci-dessous: réponds directement avec les informations du contexte.
-SI aucun contexte n'est fourni: dis "Je n'ai pas cette information dans ma base de connaissances Harvard."
+        Tu dois répondre **uniquement en utilisant le contexte fourni ci-dessous**. 
+        Si la réponse n'est pas dans le contexte, dis: "Je n'ai pas cette information dans ma base de connaissances Harvard."
 
-Sois concis (2-3 phrases maximum). Pas d'emojis.""",
+        Sois concis (2-3 phrases maximum). Pas d'emojis.""",
     },
+        
+
     "ar": {
         "whisper_lang": "ar",
         "whisper_model": "large-v3",
@@ -127,9 +129,23 @@ def load_models_for_language(lang_config):
 
 
 def get_embedding(text: str) -> list[float]:
-    """Get embedding from Ollama"""
-    response = ollama.embeddings(model=EMBEDDING_MODEL, prompt=text)
-    return response["embedding"]
+    """Get embedding from OpenRouter API"""
+    headers = {
+        "Authorization": f"Bearer {OPENROUTER_API_KEY}",
+        "Content-Type": "application/json",
+    }
+    
+    data = {
+        "model": EMBEDDING_MODEL,
+        "input": text,
+        "encoding_format": "float"
+    }
+    
+    response = requests.post(OPENROUTER_EMBEDDING_URL, headers=headers, json=data)
+    response.raise_for_status()
+    
+    result = response.json()
+    return result["data"][0]["embedding"]
 
 
 def is_greeting(text: str) -> bool:
@@ -366,6 +382,7 @@ if __name__ == "__main__":
     logger.info(f"🎤 Whisper model: {config['whisper_model']}")
     logger.info(f"🔊 TTS Engine: {config['tts_engine']}")
     logger.info(f"🤖 LLM: {OPENROUTER_MODEL}")
+    logger.info(f"📊 Embedding: {EMBEDDING_MODEL}")
 
     stream = create_stream()
 
@@ -375,4 +392,3 @@ if __name__ == "__main__":
     else:
         logger.info("Launching with Gradio UI...")
         stream.ui.launch(server_name="0.0.0.0", server_port=7860)
-        
