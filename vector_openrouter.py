@@ -16,7 +16,7 @@ COLLECTION_NAME = "harvard"
 DATA_FOLDER = "./harvard"
 
 # OpenRouter API
-OPENROUTER_API_KEY = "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"
+OPENROUTER_API_KEY = ""
 EMBEDDING_MODEL = "openai/text-embedding-3-large"
 OPENROUTER_EMBEDDING_URL = "https://openrouter.ai/api/v1/embeddings"
 EMBEDDING_DIMENSIONS = 3072  # text-embedding-3-large dimensions

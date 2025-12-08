@@ -23,7 +23,7 @@ COLLECTION_NAME = "harvard"
 TOP_K = 5
 
 # OpenRouter API
-OPENROUTER_API_KEY = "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"
+OPENROUTER_API_KEY = ""
 OPENROUTER_MODEL = "openai/gpt-4o-mini"
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
